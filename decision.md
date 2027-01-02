@@ -49,3 +49,24 @@
 ## Backlog / Future Checks
 - **Benchmark DataFrame vs. JSON Load on `geolocation`:** Compare loading the DataFrame directly (`load_table_from_dataframe` with `SourceFormat.CSV` or an unblocked `pyarrow` environment) against the current `list[dict]` / `load_table_from_json` path on the 1,000,163-row `geolocation` table, measuring peak memory and runtime—expecting lower memory usage by avoiding 1M Python dictionary allocations.
 - **Retry the failed table:** Add retry (with a wait) for transient network errors only, not for column or row-count mismatches. Needed before scheduling.
+
+## dbt test cases
+- **Consequence:** The all important columns unique and not null test are completed with PASS sign.
+
+## `order_reviews` distinct checks
+- **Consequence:** There are total 99224 no of rows in `order_reviews` table but there are 98673 distinct order_id presents. Which means some order_ids have multiple reviews.
+
+## `stg_orders` Transformation Decisions
+- **Grain & Row Count:** Built `stg_orders` at the grain of **1 row per `order_id`** (`99,441` rows matching raw `orders`), passing both `unique` and `not_null` tests on `order_id`.
+- **Timestamp vs. Date Types (Midnight Check):** Checked all 5 raw date/time string columns for non-midnight timestamps (`NOT ENDS_WITH(..., '00:00:00')`). `order_estimated_delivery_date` had **0** non-midnight rows (100% end in `00:00:00`), proving `DATE` loses zero precision; the other 4 columns (`order_purchase_timestamp`, `order_approved_at`, `order_delivered_carrier_date`, `order_delivered_customer_date`) contain real clock times (`99,440`, `99,281`, `97,657`, and `96,476` non-midnight rows) and were cast to `DATETIME`.
+- **Two-Step `DATE` Conversion (Bad-Cast Check):** Direct `SAFE_CAST(order_estimated_delivery_date AS DATE)` initially failed on all `99,441` rows (returning `NULL`) because the raw string included a `00:00:00` time portion. Fixed by parsing as `DATETIME` first and wrapping with `DATE(SAFE_CAST(... AS DATETIME))`, reducing bad casts to **0** across all 5 columns.
+- **Text & Key Normalization:** Cleaned `order_id`, `customer_id`, and `order_status` with `NULLIF(TRIM(LOWER(col)), '')` so empty strings become true `NULL`s and casing/whitespace stays consistent for downstream joins.
+
+## Join Key & Text Normalization Rule
+- **Join Keys (`order_id`, `customer_id`, `customer_unique_id`, `product_id`, `seller_id`):** Always cleaned with `NULLIF(TRIM(LOWER(col)), '')` across every staging model so whitespace, empty strings, or casing differences never silently break downstream joins.
+- **Descriptive Strings & Codes:** Cleaned with `NULLIF(TRIM(col), '')` plus domain-appropriate casing (`INITCAP` for city names, `UPPER` for 2-letter state codes, untouched for numeric-like string codes such as ZIP prefixes).
+
+## `stg_customers` Transformation Decisions
+- **Grain & Row Count:** Built `stg_customers` at the grain of **1 row per `customer_id`** (`99,441` rows matching raw `customers`), passing `unique` and `not_null` on `customer_id`, `not_null` on `customer_unique_id`, and `relationships` from `stg_orders.customer_id`.
+- **ZIP Code Prefix Preservation:** Checked `COUNTIF(LENGTH(TRIM(customer_zip_code_prefix)) != 5)` in raw `customers` and found **0** rows with missing digits; kept `customer_zip_code_prefix` as `STRING` via `NULLIF(TRIM(customer_zip_code_prefix), '')` so leading zeros (e.g., `'01310'`) are never stripped.
+- **State Code Validation:** Verified `27` distinct `customer_state` values (`UPPER(TRIM(...))`) matching Brazil's 26 states plus `DF`, and locked them into `_staging.yml` via an `accepted_values` test.

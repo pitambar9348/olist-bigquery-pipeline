@@ -1,0 +1,30 @@
+version: 2
+
+models:
+    - name: stg_orders
+      columns:
+        - name: order_id
+          data_tests:
+            - unique
+            - not_null
+        - name: customer_id
+          data_tests:
+            - not_null
+            - relationships:
+                arguments:
+                  to: ref('stg_customers')
+                  field: customer_id
+    - name: stg_customers
+      columns:
+        - name: customer_id
+          data_tests:
+            - unique
+            - not_null
+        - name: customer_unique_id
+          data_tests:
+            - not_null
+        - name: customer_state
+          data_tests:
+            - accepted_values:
+                arguments:
+                    values: ['AC', 'AL', 'AM', 'AP', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MG', 'MS', 'MT', 'PA', 'PB', 'PE', 'PI', 'PR', 'RJ', 'RN', 'RO', 'RR', 'RS', 'SC', 'SE', 'SP', 'TO']
